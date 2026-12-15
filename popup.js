@@ -90,6 +90,37 @@ chrome.runtime.onMessage.addListener((msg) => {
   if (msg.target === "popup" && msg.type === "state") { state = msg.state; renderState(); }
 });
 
+// ---- Tema (açık / koyu) ----
+const THEME_KEY = "rt_popup_theme";
+const root = document.documentElement;
+const isDark = () => root.classList.contains("rt-dark");
+
+function renderThemeButton() {
+  const btn = $("theme");
+  const label = isDark() ? "Açık temaya geç" : "Koyu temaya geç";
+  btn.setAttribute("aria-label", label);
+  btn.title = label;
+  btn.setAttribute("aria-pressed", String(isDark()));
+}
+
+function setTheme(dark, animate) {
+  const apply = () => {
+    root.classList.toggle("rt-dark", dark);
+    try { localStorage.setItem(THEME_KEY, dark ? "dark" : "light"); } catch {}
+    renderThemeButton();
+  };
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (animate && !reduced && document.startViewTransition) {
+    // açık→koyu sağdan sola, koyu→açık soldan sağa kayar (radiotedu-theme-toggle ile aynı)
+    root.dataset.themeDirection = dark ? "rtl" : "ltr";
+    const t = document.startViewTransition(apply);
+    t.finished.finally(() => { delete root.dataset.themeDirection; });
+  } else apply();
+}
+
+$("theme").onclick = () => setTheme(!isDark(), true);
+renderThemeButton();
+
 (async () => {
   // Son bilinen durumu hemen göster (offscreen cevabı gelene kadar boş ekran olmasın).
   try { const last = JSON.parse(localStorage.getItem("lastState")); if (last?.station) state = last; } catch {}
@@ -100,6 +131,10 @@ chrome.runtime.onMessage.addListener((msg) => {
   if (existing.length) state = (await send("offscreen", { type: "get-state" })) || state;
   else if (state.status !== "idle") state = { ...state, status: "idle", meta: null }; // eski kayıt: artık çalmıyor
   renderState();
+  // Durdurulmuş olsa da seçili kanalda şu an çalan şarkıyı göster; popup açıkken 10 sn'de bir yenile
+  const refreshMeta = () => { if (state.station) toOffscreen({ type: "refresh-meta", station: state.station }); };
+  refreshMeta();
+  setInterval(() => { if (state.status === "idle") refreshMeta(); }, 10000);
   // Güncel liste siteden gelince yeniden çiz (yedek liste zaten ekranda).
   await loadStations();
   renderList();

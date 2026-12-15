@@ -10,6 +10,7 @@ Siteyi açık tutmaya gerek yok; popup kapansa ve sekme değişse de yayın çal
 - Çalarken uzantı ikonunda kırmızı "ON" rozeti
 - Yayın koparsa (internet kesintisi vb.) otomatik yeniden bağlanma
 - Arayüz radiotedu.com'un tasarımıyla uyumlu (logo, Albert Sans fontu, renkler)
+- Açık / koyu tema düğmesi (güneş-ay ikonu). `radiotedu-theme-toggle` eklentisindeki düğme, renkler (`#121213` / `#f4f4f3`) ve kayarak geçiş efekti kullanıldı. Seçim hatırlanır.
 
 ## Kurulum (Chrome / Edge)
 1. `chrome://extensions` adresini aç (Edge: `edge://extensions`).
@@ -28,7 +29,8 @@ Güncelleme sonrası: `chrome://extensions` sayfasında uzantı kartındaki yeni
 | Dosya | Görevi |
 |---|---|
 | `manifest.json` | Uzantının kimliği ve izinleri (Manifest V3) |
-| `popup.html/.css/.js` | Araç çubuğuna tıklayınca açılan arayüz |
+| `popup.html/.css/.js` | Araç çubuğuna tıklayınca açılan arayüz (tema renkleri `popup.css` başındaki değişkenlerde) |
+| `theme-init.js` | Kayıtlı koyu temayı ilk karede uygular (beyaz parlama olmasın diye `<head>`'de çalışır) |
 | `offscreen.html/.js` | Sesin gerçekten çaldığı gizli sayfa (popup kapanınca ses kesilmesin diye) |
 | `background.js` | Gizli sayfayı yönetir, "ON" rozetini günceller |
 | `stations.js` | Site API adresi + kanallar için yedek liste |

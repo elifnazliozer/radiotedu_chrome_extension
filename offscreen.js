@@ -14,10 +14,10 @@ let metaTimer = null;
 const snapshot = () => ({ station: current, status, volume: audio.volume, meta });
 
 // Şarkı bilgisini popup açılmadan önce hazır tut; kapağı da önceden indir (önbelleğe girer).
-async function fetchMeta() {
+async function fetchMeta(once = false) {
   clearTimeout(metaTimer);
   const id = current?.id;
-  if (!id || status === "idle") return;
+  if (!id) return;
   try {
     // Site de ?player=1 ile çağırıyor; onsuz şarkı bilgisi boş geliyor.
     const d = await (await fetch(`${API}/stations/${id}/live?player=1`, { cache: "no-store" })).json();
@@ -26,7 +26,8 @@ async function fetchMeta() {
     if (meta.artwork) new Image().src = meta.artwork;
     push();
   } catch { /* bir sonraki turda tekrar dene */ }
-  metaTimer = setTimeout(fetchMeta, 10000);
+  // çalarken 10 sn'de bir yenile; durdurulmuşken yalnızca popup isteyince (refresh-meta)
+  if (!once && status !== "idle") metaTimer = setTimeout(fetchMeta, 10000);
 }
 
 let wantPlay = false; // kullanıcı çalmak istiyor mu (durdurana kadar true)
@@ -58,12 +59,12 @@ chrome.runtime.onMessage.addListener((msg, _s, sendResponse) => {
   if (msg.target !== "offscreen") return;
   switch (msg.type) {
     case "play":
+      if (current?.id !== msg.station.id) meta = EMPTY_META;
       current = msg.station;
       wantPlay = true;
       retries = 0;
       clearTimeout(retryTimer);
       status = "loading";
-      meta = EMPTY_META;
       fetchMeta();
       audio.src = current.stream; // not: ?t= gibi parametreler bazı kanallarda (jazz, rock) hata veriyor
       audio.play().catch(() => { status = "error"; push(); });
@@ -76,12 +77,17 @@ chrome.runtime.onMessage.addListener((msg, _s, sendResponse) => {
       audio.removeAttribute("src");
       audio.load();
       status = "idle";
-      meta = EMPTY_META;
       clearTimeout(metaTimer);
       push();
+      fetchMeta(true); // durdurulmuş kanalın o an çalan şarkısı güncel kalsın
       break;
     case "volume":
       audio.volume = msg.value;
+      break;
+    case "refresh-meta":
+      // popup açıldığında: durdurulmuş / yeni açılmış olsa da seçili kanalın şarkısını getir
+      if (!current && msg.station) current = msg.station;
+      fetchMeta(true);
       break;
     case "get-state":
       sendResponse(snapshot());
