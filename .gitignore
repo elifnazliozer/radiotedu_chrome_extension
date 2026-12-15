@@ -1,0 +1,13 @@
+# Derlenmiş paket (gerekirse yeniden üretilir)
+dist/
+
+# Test araçları ve geçici dosyalar
+node_modules/
+_preview.html
+*.log
+
+# Editör / işletim sistemi
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

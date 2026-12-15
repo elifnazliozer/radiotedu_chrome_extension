@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <img src="assets/img/logo.png" alt="RadioTEDU">
+    <a href="https://radiotedu.com" target="_blank">Siteyi aç ↗</a>
+  </header>
+  <div class="kicker">The voice of TED University</div>
+
+  <section class="now">
+    <img id="art" src="assets/img/radiotedu-main.jpg" alt="">
+    <div class="info">
+      <div class="live" id="live">Canlı</div>
+      <div id="title" lang="en">Bir kanal seç</div>
+      <div id="track"></div>
+    </div>
+    <button id="toggle" disabled aria-label="Oynat / durdur"></button>
+  </section>
+
+  <div class="vol">Ses <input id="volume" type="range" min="0" max="1" step="0.01" value="1"></div>
+
+  <div class="section">Kanallar</div>
+  <ul id="stations"></ul>
+
+  <script src="stations.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

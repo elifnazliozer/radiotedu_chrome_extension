@@ -1,0 +1,90 @@
+// Gerçek ses burada çalar; popup kapansa da devam eder.
+const audio = document.getElementById("a");
+let current = null; // { id, title, stream }
+let status = "idle"; // idle | loading | playing | error
+
+function push() {
+  const playing = status === "playing" || status === "loading";
+  chrome.runtime.sendMessage({ target: "background", type: "playback-state", playing }).catch(() => {});
+  chrome.runtime.sendMessage({ target: "popup", type: "state", state: snapshot() }).catch(() => {});
+}
+const EMPTY_META = { track: "", artist: "", artwork: null };
+let meta = EMPTY_META;
+let metaTimer = null;
+const snapshot = () => ({ station: current, status, volume: audio.volume, meta });
+
+// Şarkı bilgisini popup açılmadan önce hazır tut; kapağı da önceden indir (önbelleğe girer).
+async function fetchMeta() {
+  clearTimeout(metaTimer);
+  const id = current?.id;
+  if (!id || status === "idle") return;
+  try {
+    // Site de ?player=1 ile çağırıyor; onsuz şarkı bilgisi boş geliyor.
+    const d = await (await fetch(`${API}/stations/${id}/live?player=1`, { cache: "no-store" })).json();
+    if (current?.id !== id) return; // bu arada kanal değişti
+    meta = { track: d.track || "", artist: d.artist || "", artwork: d.track ? d.artwork_url || null : null };
+    if (meta.artwork) new Image().src = meta.artwork;
+    push();
+  } catch { /* bir sonraki turda tekrar dene */ }
+  metaTimer = setTimeout(fetchMeta, 10000);
+}
+
+let wantPlay = false; // kullanıcı çalmak istiyor mu (durdurana kadar true)
+let retries = 0;
+let retryTimer = null;
+
+// Yayın koparsa (internet kesintisi, sunucu yeniden başlaması) birkaç kez yeniden bağlan.
+function scheduleRetry() {
+  if (!wantPlay || !current) return;
+  if (retries >= 6) { status = "error"; push(); return; }
+  status = "loading";
+  push();
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => {
+    if (!wantPlay) return;
+    retries++;
+    audio.src = current.stream;
+    audio.play().catch(() => scheduleRetry());
+  }, Math.min(2000 * (retries + 1), 10000));
+}
+
+audio.addEventListener("playing", () => { status = "playing"; retries = 0; push(); });
+audio.addEventListener("waiting", () => { status = "loading"; push(); });
+audio.addEventListener("error", scheduleRetry);
+audio.addEventListener("ended", scheduleRetry); // canlı yayın "bitmez"; bittiyse koptu demektir
+window.addEventListener("online", () => { if (wantPlay && status !== "playing") { retries = 0; scheduleRetry(); } });
+
+chrome.runtime.onMessage.addListener((msg, _s, sendResponse) => {
+  if (msg.target !== "offscreen") return;
+  switch (msg.type) {
+    case "play":
+      current = msg.station;
+      wantPlay = true;
+      retries = 0;
+      clearTimeout(retryTimer);
+      status = "loading";
+      meta = EMPTY_META;
+      fetchMeta();
+      audio.src = current.stream; // not: ?t= gibi parametreler bazı kanallarda (jazz, rock) hata veriyor
+      audio.play().catch(() => { status = "error"; push(); });
+      push();
+      break;
+    case "stop":
+      wantPlay = false;
+      clearTimeout(retryTimer);
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+      status = "idle";
+      meta = EMPTY_META;
+      clearTimeout(metaTimer);
+      push();
+      break;
+    case "volume":
+      audio.volume = msg.value;
+      break;
+    case "get-state":
+      sendResponse(snapshot());
+      break;
+  }
+});
