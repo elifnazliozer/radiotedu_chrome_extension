@@ -2,7 +2,8 @@ const $ = (id) => document.getElementById(id);
 let stations = FALLBACK_STATIONS;
 let state = { station: null, status: "idle", volume: 1 };
 
-const send = (target, msg) => chrome.runtime.sendMessage({ target, ...msg }).catch(() => undefined);
+const send = (target, msg) => ext.runtime.sendMessage({ target, ...msg }).catch(() => undefined);
+// Ses gizli bir offscreen belgesinde çalar; gerekirse service worker onu kurar.
 const toOffscreen = async (msg) => {
   await send("background", { type: "ensure-offscreen" });
   return send("offscreen", msg);
@@ -25,18 +26,31 @@ const ART = {
   "radiotedu-ai-en": "radiotedu-ai-en", "radiotedu-ai-fr": "radiotedu-ai-fr", "radiotedu-maincharacter": "radiotedu-maincharacter"
 };
 const artFor = (id) => "assets/img/" + (ART[id] || "radiotedu-main") + ".jpg";
-const PLAY = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
-const PAUSE = '<svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>';
+const PLAY = "M8 5v14l11-7z";
+const PAUSE = "M6 5h4v14H6zM14 5h4v14h-4z";
+function icon(d) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  const path = document.createElementNS(NS, "path");
+  path.setAttribute("d", d);
+  svg.appendChild(path);
+  return svg;
+}
+function el(tag, props = {}, ...kids) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids);
+  return e;
+}
 
 function renderList() {
   const ul = $("stations");
-  ul.innerHTML = "";
+  ul.replaceChildren();
   for (const s of stations) {
     const li = document.createElement("li");
     li.dataset.id = s.id;
-    li.innerHTML = '<img alt=""><span class="name" lang="en"></span><span class="go">▶</span>';
-    li.querySelector("img").src = artFor(s.id);
-    li.querySelector(".name").textContent = s.title.replace(/^RadioTEDU\s*/i, "") || "RadioTEDU";
+    const name = el("span", { className: "name", lang: "en", textContent: s.title.replace(/^RadioTEDU\s*/i, "") || "RadioTEDU" });
+    li.append(el("img", { alt: "", src: artFor(s.id) }), name, el("span", { className: "go", textContent: "▶" }));
     li.classList.toggle("active", state.station?.id === s.id);
     li.onclick = () => toOffscreen({ type: "play", station: s });
     ul.appendChild(li);
@@ -50,8 +64,7 @@ function renderState() {
   $("live").classList.toggle("on", status === "playing");
   renderTitle();
   setArt();
-  $("toggle").disabled = !station;
-  $("toggle").innerHTML = status === "playing" || status === "loading" ? PAUSE : PLAY;
+  $("toggle").replaceChildren(icon(status === "playing" || status === "loading" ? PAUSE : PLAY));
   $("volume").value = state.volume;
   document.querySelectorAll("#stations li").forEach((li) => {
     const on = li.dataset.id === station?.id;
@@ -67,6 +80,8 @@ function renderTitle() {
   const m = state.meta;
   const hasTrack = st && m?.track;
   $("title").textContent = hasTrack ? m.track : st ? st.title : "Bir kanal seç";
+  // büyük harfe çevirirken doğru i/İ için: kanal/şarkı adı İngilizce, yer tutucu yazı Türkçe
+  $("title").lang = st ? "en" : "tr";
   $("track").textContent = hasTrack ? m.artist || st.title : "";
 }
 
@@ -82,11 +97,11 @@ function setArt() {
 
 $("toggle").onclick = () => {
   if (state.status === "playing" || state.status === "loading") toOffscreen({ type: "stop" });
-  else if (state.station) toOffscreen({ type: "play", station: state.station });
+  else toOffscreen({ type: "play", station: state.station || stations[0] }); // kanal seçilmemişse ana kanal (RadioTEDU)
 };
 $("volume").oninput = (e) => toOffscreen({ type: "volume", value: Number(e.target.value) });
 
-chrome.runtime.onMessage.addListener((msg) => {
+ext.runtime.onMessage.addListener((msg) => {
   if (msg.target === "popup" && msg.type === "state") { state = msg.state; renderState(); }
 });
 
@@ -126,9 +141,10 @@ renderThemeButton();
   try { const last = JSON.parse(localStorage.getItem("lastState")); if (last?.station) state = last; } catch {}
   renderList();
   renderState();
-  // Offscreen zaten çalışıyorsa mevcut durumu al (yoksa boş döner).
-  const existing = await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] });
-  if (existing.length) state = (await send("offscreen", { type: "get-state" })) || state;
+  // Çalma tarafı yaşıyorsa mevcut durumu al; cevap yoksa hiç çalmıyordur.
+  const live = await send("offscreen", { type: "get-state" });
+  // Cevapta kanal yoksa kayıtlı seçimi koru
+  if (live && live.station) state = live;
   else if (state.status !== "idle") state = { ...state, status: "idle", meta: null }; // eski kayıt: artık çalmıyor
   renderState();
   // Durdurulmuş olsa da seçili kanalda şu an çalan şarkıyı göster; popup açıkken 10 sn'de bir yenile

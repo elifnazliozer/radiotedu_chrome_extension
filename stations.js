@@ -1,3 +1,4 @@
+const ext = chrome;
 // Site API'si ulaşılamazsa kullanılan yedek liste.
 const API = "https://radiotedu.com/wp-json/radiotedu/v1";
 const S = "https://stream.radiotedu.com/";

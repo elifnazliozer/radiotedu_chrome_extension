@@ -1,12 +1,19 @@
 // Gerçek ses burada çalar; popup kapansa da devam eder.
-const audio = document.getElementById("a");
+// offscreen.html bu dosyayı yükler (service worker'da ses çalamaz).
+// Gerekli: stations.js (ext, API) önce yüklenmiş olmalı.
+const audio = new Audio();
+audio.preload = "none";
 let current = null; // { id, title, stream }
 let status = "idle"; // idle | loading | playing | error
 
+// Offscreen belgesinde action API'si yoktur; rozeti service worker (background.js) günceller.
+function setBadge(playing) {
+  ext.runtime.sendMessage({ target: "background", type: "playback-state", playing }).catch(() => {});
+}
+
 function push() {
-  const playing = status === "playing" || status === "loading";
-  chrome.runtime.sendMessage({ target: "background", type: "playback-state", playing }).catch(() => {});
-  chrome.runtime.sendMessage({ target: "popup", type: "state", state: snapshot() }).catch(() => {});
+  setBadge(status === "playing" || status === "loading");
+  ext.runtime.sendMessage({ target: "popup", type: "state", state: snapshot() }).catch(() => {});
 }
 const EMPTY_META = { track: "", artist: "", artwork: null };
 let meta = EMPTY_META;
@@ -27,7 +34,7 @@ async function fetchMeta(once = false) {
     push();
   } catch { /* bir sonraki turda tekrar dene */ }
   // çalarken 10 sn'de bir yenile; durdurulmuşken yalnızca popup isteyince (refresh-meta)
-  if (!once && status !== "idle") metaTimer = setTimeout(fetchMeta, 10000);
+  if (!once && status !== "idle") metaTimer = setTimeout(() => fetchMeta(), 10000);
 }
 
 let wantPlay = false; // kullanıcı çalmak istiyor mu (durdurana kadar true)
@@ -53,9 +60,9 @@ audio.addEventListener("playing", () => { status = "playing"; retries = 0; push(
 audio.addEventListener("waiting", () => { status = "loading"; push(); });
 audio.addEventListener("error", scheduleRetry);
 audio.addEventListener("ended", scheduleRetry); // canlı yayın "bitmez"; bittiyse koptu demektir
-window.addEventListener("online", () => { if (wantPlay && status !== "playing") { retries = 0; scheduleRetry(); } });
+globalThis.addEventListener("online", () => { if (wantPlay && status !== "playing") { retries = 0; scheduleRetry(); } });
 
-chrome.runtime.onMessage.addListener((msg, _s, sendResponse) => {
+ext.runtime.onMessage.addListener((msg, _s, sendResponse) => {
   if (msg.target !== "offscreen") return;
   switch (msg.type) {
     case "play":

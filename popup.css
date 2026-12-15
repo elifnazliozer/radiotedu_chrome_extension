@@ -94,7 +94,6 @@ html[data-theme-direction="rtl"]::view-transition-new(root) { animation: revealR
 #track { font-size: 12px; color: var(--card-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 15px; }
 #toggle { width: 44px; height: 44px; flex: none; border: 0; border-radius: 50%; background: var(--red); color: #fff; font-size: 16px; cursor: pointer; display: grid; place-items: center; }
 #toggle:hover { background: #c9141b; }
-#toggle:disabled { background: var(--off); cursor: default; }
 #toggle svg { width: 18px; height: 18px; fill: currentColor; }
 
 .vol { display: flex; align-items: center; gap: 10px; padding: 10px 16px 4px; font-size: 10px; font-weight: 900; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
