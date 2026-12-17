@@ -20,6 +20,33 @@ let meta = EMPTY_META;
 let metaTimer = null;
 const snapshot = () => ({ station: current, status, volume: audio.volume, meta });
 
+// Yayın akışı "Sanatçı - Şarkı" başlığını ICY meta verisiyle taşır. İlk meta bloğu okunup bağlantı kapatılır
+// (birkaç KB). Site API'si bazı kanallarda (Classic, Lo-Fi...) şarkı vermediği için yedek olarak kullanılır.
+async function icyTitle(url) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 6000);
+  try {
+    const r = await fetch(url, { headers: { "Icy-MetaData": "1" }, signal: ctl.signal, cache: "no-store" });
+    const n = Number(r.headers.get("icy-metaint"));
+    if (!n || !r.body) return null;
+    const rd = r.body.getReader();
+    let buf = new Uint8Array(0);
+    while (!(buf.length > n && buf.length >= n + 1 + buf[n] * 16)) {
+      const { value, done } = await rd.read();
+      if (done) break;
+      const b = new Uint8Array(buf.length + value.length); b.set(buf); b.set(value, buf.length); buf = b;
+      if (buf.length > n + 1 + 4081) break;
+    }
+    rd.cancel().catch(() => {});
+    if (buf.length <= n) return null;
+    const text = new TextDecoder().decode(buf.slice(n + 1, n + 1 + buf[n] * 16));
+    const t = /StreamTitle='(.*?)';/s.exec(text)?.[1]?.trim();
+    if (!t || /^radiotedu\b/i.test(t)) return null; // "RadioTEDU Live Broadcast" gibi genel başlıklar şarkı değildir
+    const i = t.indexOf(" - ");
+    return i > 0 ? { artist: t.slice(0, i).trim(), track: t.slice(i + 3).trim() } : { artist: "", track: t };
+  } catch { return null; } finally { clearTimeout(timer); ctl.abort(); }
+}
+
 // Şarkı bilgisini popup açılmadan önce hazır tut; kapağı da önceden indir (önbelleğe girer).
 async function fetchMeta(once = false) {
   clearTimeout(metaTimer);
@@ -30,6 +57,11 @@ async function fetchMeta(once = false) {
     const d = await (await fetch(`${API}/stations/${id}/live?player=1`, { cache: "no-store" })).json();
     if (current?.id !== id) return; // bu arada kanal değişti
     meta = { track: d.track || "", artist: d.artist || "", artwork: d.track ? d.artwork_url || null : null };
+    if (!meta.track) { // site API şarkı vermiyorsa yayının kendi başlığını (ICY) oku
+      const icy = await icyTitle(current.stream);
+      if (current?.id !== id) return;
+      if (icy) meta = { ...icy, artwork: null };
+    }
     if (meta.artwork) new Image().src = meta.artwork;
     push();
   } catch { /* bir sonraki turda tekrar dene */ }

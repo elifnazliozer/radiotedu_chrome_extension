@@ -59,7 +59,7 @@ function renderList() {
 
 function renderState() {
   const { station, status } = state;
-  const labels = { idle: "Durduruldu", loading: "Bağlanıyor…", playing: "Canlı", error: "Bağlanılamadı" };
+  const labels = { idle: "Canlı", loading: "Bağlanıyor…", playing: "Canlı", error: "Bağlanılamadı" };
   $("live").textContent = station ? labels[status] : "Canlı";
   $("live").classList.toggle("on", status === "playing");
   renderTitle();
