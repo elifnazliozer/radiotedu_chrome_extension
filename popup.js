@@ -6,7 +6,8 @@ const send = (target, msg) => ext.runtime.sendMessage({ target, ...msg }).catch(
 // Ses gizli bir offscreen belgesinde çalar; gerekirse service worker onu kurar.
 const toOffscreen = async (msg) => {
   // çalmayan (durmuş, hatalı ya da takılmış) sayfa her an kapanabilir: yenisiyle başla
-  const fresh = msg.type === "play" && state.status !== "playing";
+  // Bekletilen aynı kanal varsa sayfa yenilenmez: kaldığı yerden devam eder.
+  const fresh = msg.type === "play" && state.status !== "playing" && !(state.resumable && msg.station.id === state.station?.id);
   await send("background", { type: "ensure-offscreen", fresh });
   // Chrome sessiz kalan offscreen belgesini ~30 sn sonra kapatır; ses seviyesi her "play" ile yeniden verilir
   if (msg.type === "play") msg = { ...msg, volume: state.volume, sleepUntil: state.sleepUntil };
@@ -217,7 +218,7 @@ ext.runtime.onMessage.addListener((msg) => {
   if (msg.target !== "popup" || msg.type !== "state") return;
   // Çalma sayfası yeni kurulduysa kanalı bilmez; ekrandaki seçim silinmesin
   // ses seviyesi kullanıcının tercihidir: yeni kurulan çalma sayfasının varsayılanı (%100) onu ezmesin
-  state = !msg.state.station && state.station ? { ...state, status: "idle", sleepUntil: null } : { ...msg.state, volume: state.volume };
+  state = !msg.state.station && state.station ? { ...state, status: "idle", sleepUntil: null, resumable: false } : { ...msg.state, volume: state.volume };
   renderState();
 });
 
@@ -318,7 +319,7 @@ $("lang").onclick = () => {
   const live = await send("offscreen", { type: "get-state" });
   // Cevapta kanal yoksa kayıtlı seçimi koru
   if (live && live.station) state = { ...live, volume: state.volume };
-  else if (state.status !== "idle") state = { ...state, status: "idle", meta: null, sleepUntil: null }; // eski kayıt: artık çalmıyor
+  else if (state.status !== "idle") state = { ...state, status: "idle", meta: null, sleepUntil: null, resumable: false }; // eski kayıt: artık çalmıyor
   renderState();
   // Durdurulmuş olsa da seçili kanalda şu an çalan şarkıyı göster; popup açıkken 10 sn'de bir yenile
   const refreshMeta = () => { if (state.station) toOffscreen({ type: "refresh-meta", station: state.station }); };

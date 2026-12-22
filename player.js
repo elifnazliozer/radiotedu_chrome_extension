@@ -20,7 +20,18 @@ let meta = EMPTY_META;
 let metaTimer = null;
 let sleepUntil = null; // uyku zamanlayıcısının bitiş zamanı (ms)
 let sleepTimer = null;
-const snapshot = () => ({ station: current, status, volume: audio.volume, meta, sleepUntil });
+// Durdurunca bağlantı hemen bırakılmaz: bu süre içinde aynı kanal "kaldığı yerden" anında devam eder.
+// (Chrome sessiz offscreen belgesini ~30 sn sonra kapattığı için kısa tutulur.)
+const KEEP_MS = 20000;
+let pausedAt = 0;
+let releaseTimer = null;
+const snapshot = () => ({ station: current, status, volume: audio.volume, meta, sleepUntil, resumable: pausedAt > 0 });
+function release() {
+  clearTimeout(releaseTimer);
+  pausedAt = 0;
+  audio.removeAttribute("src");
+  audio.load();
+}
 
 // Uyku zamanlayıcı burada durur: popup kapalıyken de çalışmalı.
 function setSleep(minutes) {
@@ -134,8 +145,12 @@ function stop() {
   clearTimeout(retryTimer);
   clearTimeout(watchdog);
   audio.pause();
-  audio.removeAttribute("src");
-  audio.load();
+  // yayın gerçekten başlamışsa bekletilir; henüz bağlanırken durdurulduysa bırakılır
+  if (audio.currentTime > 0 && !audio.error && !audio.ended) {
+    if (!pausedAt) pausedAt = Date.now();
+    clearTimeout(releaseTimer);
+    releaseTimer = setTimeout(() => { release(); push(); }, KEEP_MS);
+  } else release();
   status = "idle";
   clearTimeout(metaTimer);
   push();
@@ -145,7 +160,10 @@ function stop() {
 ext.runtime.onMessage.addListener((msg, _s, sendResponse) => {
   if (msg.target !== "offscreen") return;
   switch (msg.type) {
-    case "play":
+    case "play": {
+      const resume = pausedAt > 0 && current?.id === msg.station.id && !audio.error && !audio.ended;
+      clearTimeout(releaseTimer);
+      pausedAt = 0;
       if (current?.id !== msg.station.id) meta = EMPTY_META;
       current = msg.station;
       wantPlay = true;
@@ -153,11 +171,19 @@ ext.runtime.onMessage.addListener((msg, _s, sendResponse) => {
       if (msg.sleepUntil > Date.now()) setSleep((msg.sleepUntil - Date.now()) / 60000); // sayfa yenilendiyse zamanlayıcı sürsün
       retries = 0;
       clearTimeout(retryTimer);
-      status = "loading";
-      connect();
+      if (resume) {
+        // eldeki veriden devam: "Bağlanıyor" gösterme. Bağlantı kopmuşsa olaylar / watchdog yeniden bağlar.
+        status = audio.readyState >= 3 ? "playing" : "loading";
+        audio.play().catch((e) => { if (e.name !== "AbortError") connect(); });
+        if (status === "loading") armWatchdog();
+      } else {
+        status = "loading";
+        connect();
+      }
       fetchMeta();
       push();
       break;
+    }
     case "stop":
       stop();
       break;
