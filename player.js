@@ -18,7 +18,16 @@ function push() {
 const EMPTY_META = { track: "", artist: "", artwork: null };
 let meta = EMPTY_META;
 let metaTimer = null;
-const snapshot = () => ({ station: current, status, volume: audio.volume, meta });
+let sleepUntil = null; // uyku zamanlayıcısının bitiş zamanı (ms)
+let sleepTimer = null;
+const snapshot = () => ({ station: current, status, volume: audio.volume, meta, sleepUntil });
+
+// Uyku zamanlayıcı burada durur: popup kapalıyken de çalışmalı.
+function setSleep(minutes) {
+  clearTimeout(sleepTimer);
+  sleepUntil = minutes > 0 ? Date.now() + minutes * 60000 : null;
+  if (sleepUntil) sleepTimer = setTimeout(stop, minutes * 60000);
+}
 
 // Yayın akışı "Sanatçı - Şarkı" başlığını ICY meta verisiyle taşır. İlk meta bloğu okunup bağlantı kapatılır
 // (birkaç KB). Site API'si bazı kanallarda (Classic, Lo-Fi...) şarkı vermediği için yedek olarak kullanılır.
@@ -56,8 +65,9 @@ async function fetchMeta(once = false) {
     // Site de ?player=1 ile çağırıyor; onsuz şarkı bilgisi boş geliyor.
     const d = await (await fetch(`${API}/stations/${id}/live?player=1`, { cache: "no-store" })).json();
     if (current?.id !== id) return; // bu arada kanal değişti
-    meta = { track: d.track || "", artist: d.artist || "", artwork: d.track ? d.artwork_url || null : null };
-    if (!meta.track) { // site API şarkı vermiyorsa yayının kendi başlığını (ICY) oku
+    meta = { track: d.track || "", artist: d.artist || "", artwork: d.track ? d.artwork_url || null : null,
+      apple: d.track ? d.purchase?.apple || null : null, amazon: d.track ? d.purchase?.amazon || null : null };
+    if (!meta.track && status !== "loading") { // bağlanırken ikinci bağlantı açma; site API şarkı vermiyorsa yayının kendi başlığını (ICY) oku
       const icy = await icyTitle(current.stream);
       if (current?.id !== id) return;
       if (icy) meta = { ...icy, artwork: null };
@@ -72,6 +82,24 @@ async function fetchMeta(once = false) {
 let wantPlay = false; // kullanıcı çalmak istiyor mu (durdurana kadar true)
 let retries = 0;
 let retryTimer = null;
+let watchdog = null;
+
+// Bağlantı bazen ne hata verir ne de başlar; beklemek yerine yeniden bağlan (her denemede biraz daha sabırlı).
+function armWatchdog() {
+  clearTimeout(watchdog);
+  watchdog = setTimeout(() => {
+    if (!wantPlay || status === "playing") return;
+    if (retries >= 6) { status = "error"; push(); return; }
+    retries++;
+    connect();
+  }, 6000 + retries * 4000);
+}
+function connect() {
+  audio.src = current.stream; // not: ?t= gibi parametreler bazı kanallarda (jazz, rock) hata veriyor
+  // AbortError: bağlanırken durduruldu ya da kanal değişti; hata değildir
+  audio.play().catch((e) => { if (e.name !== "AbortError") scheduleRetry(); });
+  armWatchdog();
+}
 
 // Yayın koparsa (internet kesintisi, sunucu yeniden başlaması) birkaç kez yeniden bağlan.
 function scheduleRetry() {
@@ -79,20 +107,40 @@ function scheduleRetry() {
   if (retries >= 6) { status = "error"; push(); return; }
   status = "loading";
   push();
+  clearTimeout(watchdog);
   clearTimeout(retryTimer);
   retryTimer = setTimeout(() => {
     if (!wantPlay) return;
     retries++;
-    audio.src = current.stream;
-    audio.play().catch(() => scheduleRetry());
+    connect();
   }, Math.min(2000 * (retries + 1), 10000));
 }
 
-audio.addEventListener("playing", () => { status = "playing"; retries = 0; push(); });
-audio.addEventListener("waiting", () => { status = "loading"; push(); });
+audio.addEventListener("playing", () => {
+  status = "playing";
+  retries = 0;
+  clearTimeout(watchdog);
+  push();
+  if (!meta.track) fetchMeta(); // yayın başladı: şarkı adını yayının kendisinden de okuyabiliriz
+});
+audio.addEventListener("waiting", () => { status = "loading"; push(); if (wantPlay) armWatchdog(); });
 audio.addEventListener("error", scheduleRetry);
 audio.addEventListener("ended", scheduleRetry); // canlı yayın "bitmez"; bittiyse koptu demektir
 globalThis.addEventListener("online", () => { if (wantPlay && status !== "playing") { retries = 0; scheduleRetry(); } });
+
+function stop() {
+  wantPlay = false;
+  setSleep(0);
+  clearTimeout(retryTimer);
+  clearTimeout(watchdog);
+  audio.pause();
+  audio.removeAttribute("src");
+  audio.load();
+  status = "idle";
+  clearTimeout(metaTimer);
+  push();
+  fetchMeta(true); // durdurulmuş kanalın o an çalan şarkısı güncel kalsın
+}
 
 ext.runtime.onMessage.addListener((msg, _s, sendResponse) => {
   if (msg.target !== "offscreen") return;
@@ -101,24 +149,21 @@ ext.runtime.onMessage.addListener((msg, _s, sendResponse) => {
       if (current?.id !== msg.station.id) meta = EMPTY_META;
       current = msg.station;
       wantPlay = true;
+      if (typeof msg.volume === "number") audio.volume = msg.volume;
+      if (msg.sleepUntil > Date.now()) setSleep((msg.sleepUntil - Date.now()) / 60000); // sayfa yenilendiyse zamanlayıcı sürsün
       retries = 0;
       clearTimeout(retryTimer);
       status = "loading";
+      connect();
       fetchMeta();
-      audio.src = current.stream; // not: ?t= gibi parametreler bazı kanallarda (jazz, rock) hata veriyor
-      audio.play().catch(() => { status = "error"; push(); });
       push();
       break;
     case "stop":
-      wantPlay = false;
-      clearTimeout(retryTimer);
-      audio.pause();
-      audio.removeAttribute("src");
-      audio.load();
-      status = "idle";
-      clearTimeout(metaTimer);
+      stop();
+      break;
+    case "sleep":
+      setSleep(msg.minutes);
       push();
-      fetchMeta(true); // durdurulmuş kanalın o an çalan şarkısı güncel kalsın
       break;
     case "volume":
       audio.volume = msg.value;

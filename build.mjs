@@ -11,7 +11,7 @@ const version = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "ut
 const name = "chrome";
 
 // pakete girecek dosyalar
-const INCLUDE = ["manifest.json", "background.js", "offscreen.html", "popup.html", "popup.css", "popup.js", "theme-init.js", "stations.js", "player.js", "README.md", "assets", "icons"];
+const INCLUDE = ["manifest.json", "background.js", "offscreen.html", "popup.html", "popup.css", "popup.js", "theme-init.js", "stations.js", "i18n.js", "player.js", "README.md", "assets", "icons"];
 
 const walk = (p) => (fs.statSync(p).isDirectory() ? fs.readdirSync(p).flatMap((n) => walk(path.join(p, n))) : [p]);
 
