@@ -136,7 +136,8 @@ function renderLinks() {
   const q = encodeURIComponent(`${m.artist} ${m.track}`.trim());
   const safe = (url, fallback) => (url?.startsWith("https://") ? url : fallback); // API vermezse arama sayfası
   $("spotify").href = "https://open.spotify.com/search/" + q; // site API Spotify bağlantısı vermiyor: arama sayfası
-  $("apple").href = safe(m.apple, "https://music.apple.com/tr/search?term=" + q);
+  const store = lang === "en" ? "us" : "tr"; // Apple mağazası arayüz diline göre
+  $("apple").href = safe(m.apple?.replace("music.apple.com/tr/", `music.apple.com/${store}/`), `https://music.apple.com/${store}/search?term=${q}`);
   $("amazon").href = safe(m.amazon, `https://www.amazon.com/s?k=${q}&i=digital-music`);
 }
 
@@ -195,7 +196,9 @@ function renderProgram() {
   if (!p) return;
   const link = $("p-name");
   link.textContent = p.program.title;
-  if (p.program.url?.startsWith("https://radiotedu.com/")) link.href = p.program.url;
+  // API Türkçe sayfayı verir (/programlar/x/); İngilizcesi /en/programs/x/
+  const url = lang === "en" ? p.program.url?.replace("radiotedu.com/programlar/", "radiotedu.com/en/programs/") : p.program.url;
+  if (url?.startsWith("https://radiotedu.com/")) link.href = url;
   else link.removeAttribute("href");
   $("p-time").textContent = `${p.start}–${p.end}`;
   $("p-fill").style.width = `${Math.round(p.progress * 100)}%`;
@@ -291,6 +294,7 @@ function renderLang() {
   $("lang").textContent = lang === "tr" ? "EN" : "TR"; // düğme geçilecek dili gösterir
   $("lang").title = t("switchLang");
   $("lang").setAttribute("aria-label", t("switchLang"));
+  $("kicker").textContent = t("kicker");
   $("site").textContent = t("openSite");
   $("site").href = siteUrl();
   $("vol-label").textContent = t("volume");
