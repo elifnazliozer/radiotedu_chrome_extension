@@ -30,6 +30,8 @@ const ART = {
   "radiotedu-lofi": "radiotedu-lofi", "radiotedu-rock": "radiotedu-rock", "radiotedu-spark": "radiotedu-energize",
   "radiotedu-ai-en": "radiotedu-ai-en", "radiotedu-ai-fr": "radiotedu-ai-fr", "radiotedu-maincharacter": "radiotedu-maincharacter"
 };
+// Ana kanalın yeni adı "Select" (site API'si hâlâ yalnızca "RadioTEDU" diyor)
+const fullName = (s) => (s.id === "radiotedu-main" ? "RadioTEDU Select" : s.title);
 const artFor = (id) => "assets/img/" + (ART[id] || "radiotedu-main") + ".jpg";
 const PLAY = "M8 5v14l11-7z";
 const PAUSE = "M6 5h4v14H6zM14 5h4v14h-4z";
@@ -66,7 +68,7 @@ function renderList() {
   for (const s of ordered) {
     const li = document.createElement("li");
     li.dataset.id = s.id;
-    const name = el("span", { className: "name", lang: "en", textContent: s.title.replace(/^RadioTEDU\s*/i, "") || "RadioTEDU" });
+    const name = el("span", { className: "name", lang: "en", textContent: fullName(s).replace(/^RadioTEDU\s*/i, "") });
     const fav = favorites.includes(s.id);
     const star = el("button", { type: "button", className: "fav" + (fav ? " on" : ""), textContent: fav ? "★" : "☆",
       title: fav ? t("favRemove") : t("favAdd") });
@@ -108,10 +110,10 @@ function renderTitle() {
   const st = state.station;
   const m = state.meta;
   const hasTrack = st && m?.track;
-  $("title").textContent = hasTrack ? m.track : st ? st.title : t("pick");
+  $("title").textContent = hasTrack ? m.track : st ? fullName(st) : t("pick");
   // büyük harfe çevirirken doğru i/İ için: kanal/şarkı adı İngilizce, yer tutucu yazı Türkçe
   $("title").lang = st ? "en" : lang;
-  $("track").textContent = hasTrack ? m.artist || st.title : "";
+  $("track").textContent = hasTrack ? m.artist || fullName(st) : "";
 }
 
 function setArt() {
